@@ -111,9 +111,12 @@ fi
 
 pages=$(pdfinfo "$WORKCOPY" | grep Pages | awk '{print $2}')
 
-if [ $pages -ne 2 ]; then
-    echo "El número de páginas ha de ser 2"
+if [ $pages -ne 2 ] && [ $pages -ne 1 ]  && [ $pages -ne 3 ]; then
+    echo "El número de páginas ha de ser 2 o 1"
     exit 0
+fi
+if [ $pages -eq 3 ]; then
+    echo "Se va a descartar la 3º página"
 fi
 
 function build_page {
@@ -137,7 +140,7 @@ function build_page {
     ps2pdf "$1_oct.ps" "$1.pdf"
     rot=$(pdfinfo "$1.pdf" | grep "Page rot" | awk '{print $3}')
     if [ $rot -eq 0 ]; then
-        if [ $1 -eq 2 ]; then
+        if [ $1 -eq 2 ] && [ $ITER -ne 8 ]; then
             pdftk "$1.pdf" cat 1-endsouth output "$1_rotate.pdf"
             mv "$1_rotate.pdf" "$1.pdf"
         fi
@@ -153,7 +156,9 @@ function build_page {
 }
 
 build_page 1
-build_page 2
+if [ $pages -ne 1 ]; then
+    build_page 2
+fi
 
 cat > grid.ps <<EOF
 $GRID
@@ -170,7 +175,11 @@ gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
    -dFIXEDMEDIA -sOutputFile=grid.pdf grid.ps
 
 qpdf "1.pdf" --overlay "grid.pdf" --repeat=1 -- "1_grid.pdf"
-pdftk 1_grid.pdf 2.pdf cat output "${OUTPUT}.pdf"
+if [ $pages -ne 1 ]; then
+    pdftk 1_grid.pdf 2.pdf cat output "${OUTPUT}.pdf"
+else
+    cp "1_grid.pdf" "${OUTPUT}.pdf"
+fi
 
 echo "${OUTPUT}.pdf"
 
