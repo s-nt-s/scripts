@@ -3,6 +3,7 @@ set -uo pipefail
 
 if [[ $# -eq 0 ]]; then
     echo "Tienes que pasar un fichero como argumento"
+    exit 1
 fi
 
 if [[ ! -f "$1" ]]; then
@@ -24,10 +25,10 @@ check_cmd pdf2ps
 check_cmd psnup
 check_cmd qpdf
 
-OPTS='^(4|8|9|16)$'
+OPTS='^(2|4|8|9|16)$'
 ITER=9
 
-if [[ $2 =~ $OPTS ]]; then
+if [[ ${2:-} =~ $OPTS ]]; then
     ITER="$2"
 fi
 
@@ -70,6 +71,11 @@ elif [ $ITER -eq 4 ]; then
 
     297.5 0 moveto 297.5 842 lineto stroke
 EOF
+elif [ $ITER -eq 2 ]; then
+    echo "Octavilla 1x2"
+    read -r -d '' LINES <<EOF
+    0 421 moveto 595 421 lineto stroke
+EOF
 fi
 
 read -r -d '' GRID <<EOF
@@ -95,11 +101,41 @@ echo "Directorio de trabajo: $PWD"
 filename=$(basename -- "$1")
 extension="${filename##*.}"
 filename="${filename%.*}"
+extension="${extension,,}"
 
 WORKCOPY="in.pdf"
 OUTPUT="$DIR/${filename}"
 
-if [[ "$extension" != "pdf" ]]; then
+if [[ "$extension" =~ ^(jpe?g|png|gif|bmp|tiff?)$ ]]; then
+    check_cmd identify
+    check_cmd convert
+    dimensions=$(identify -ping -format '%w %h' "${SOURCE}[0]")
+    image_width=
+    image_height=
+    read -r image_width image_height <<< "$dimensions"
+    if [[ ! "$image_width" =~ ^[0-9]+$ || ! "$image_height" =~ ^[0-9]+$ ]]; then
+        echo "Error: no se pudieron leer las dimensiones de la imagen" >&2
+        exit 1
+    fi
+
+    if (( image_width > image_height )); then
+        ROTATED_SOURCE="$PWD/source_rotated.tiff"
+        if ! convert "$SOURCE" -rotate 90 "$ROTATED_SOURCE"; then
+            echo "Error: no se pudo girar la imagen" >&2
+            exit 1
+        fi
+        SOURCE="$ROTATED_SOURCE"
+    fi
+fi
+
+if [[ "$extension" =~ ^(jpe?g|png|gif|bmp|tiff?)$ ]]; then
+    check_cmd img2pdf
+    convert "$SOURCE" -background white -alpha remove -alpha off  "$PWD/opaque.tiff"
+    img2pdf "$PWD/opaque.tiff" --pagesize A4 --fit into -o "$WORKCOPY"
+    if [ $? -ne 0 ]; then
+        exit $?
+    fi
+elif [[ "$extension" != "pdf" ]]; then
     unoconv -f pdf -o "$WORKCOPY" "$SOURCE"
     if [ $? -ne 0 ]; then
         exit $?
@@ -174,12 +210,18 @@ gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
    -dDEVICEWIDTHPOINTS=595 -dDEVICEHEIGHTPOINTS=842 \
    -dFIXEDMEDIA -sOutputFile=grid.pdf grid.ps
 
+
+if [[ "$extension" != "pdf" ]]; then
+FINAL_OUTPUT="${OUTPUT}_${ITER}.pdf"
+else
+FINAL_OUTPUT="${OUTPUT}.pdf"
+fi
 qpdf "1.pdf" --overlay "grid.pdf" --repeat=1 -- "1_grid.pdf"
 if [ $pages -ne 1 ]; then
-    pdftk 1_grid.pdf 2.pdf cat output "${OUTPUT}.pdf"
+    pdftk 1_grid.pdf 2.pdf cat output "${FINAL_OUTPUT}"
 else
-    cp "1_grid.pdf" "${OUTPUT}.pdf"
+    cp "1_grid.pdf" "${FINAL_OUTPUT}"
 fi
 
-echo "${OUTPUT}.pdf"
+echo "${FINAL_OUTPUT}"
 
