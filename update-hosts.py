@@ -197,6 +197,26 @@ def create_symlinks(script_path):
     link2 = f"/etc/network/if-post-down.d/{cmd}"
     os.symlink(real_path, link1)
     os.symlink(real_path, link2)
+    real_path = os.path.realpath(script_path)
+    dispatcher = "/etc/NetworkManager/dispatcher.d/50-update-hosts"
+    content = f'''#!/bin/bash
+
+case "$2" in
+    up|down|vpn-up|vpn-down|connectivity-change)
+        logger -t update-hosts "Ejecutando por evento $2 en $1"
+        /usr/bin/python3 "{real_path}" >> /var/log/update-hosts.log 2>&1
+        logger -t update-hosts "Finalizado con código $?"
+        ;;
+esac
+
+exit 0
+'''
+    os.makedirs(os.path.dirname(dispatcher), exist_ok=True)
+    with open(dispatcher, "w") as f:
+        f.write(content)
+    os.chown(dispatcher, 0, 0)
+    os.chmod(dispatcher, 0o700)
+
     print("Now you can do custom zones in", TARGET, "like that:")
     print('''
 #### HOME
